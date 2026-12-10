@@ -257,6 +257,24 @@ describe('listServices', () => {
     ]);
   });
 
+  test('exposes the hosts the profile credentials apply to', async () => {
+    mockRaw.listProviderProfiles.mockResolvedValue({
+      profiles: [
+        {
+          id: 'github',
+          displayName: 'GitHub',
+          description: '',
+          credentials: [],
+          endpoints: [{ host: 'github.com' }, { host: 'api.github.com' }],
+        },
+      ],
+    });
+
+    const result = await adapter.listServices('kaiden-local');
+
+    expect(result[0]?.hosts).toEqual(['github.com', 'api.github.com']);
+  });
+
   test('returns empty array when no profiles exist', async () => {
     mockRaw.listProviderProfiles.mockResolvedValue({ profiles: [] });
 

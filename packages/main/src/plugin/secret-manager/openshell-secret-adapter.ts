@@ -110,6 +110,7 @@ export class OpenshellSecretAdapter implements SecretCliBackend {
         env_vars: c.envVars.length > 0 ? c.envVars : undefined,
       })),
       binaries: p.binaries?.length ? p.binaries.map(b => b.path) : undefined,
+      hosts: p.endpoints?.length ? p.endpoints.map(e => e.host) : undefined,
     }));
   }
 

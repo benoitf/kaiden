@@ -31,13 +31,23 @@ export class OpenshellPolicyManager {
     private readonly sdkClientManager: OpenshellSdkClientManager,
   ) {}
 
-  async updatePolicy(sandboxName: string, policy: OpenshellPolicy, gateway: string): Promise<void> {
+  /**
+   * @param options.removeRules names of existing network rules to drop instead of keeping them. Defaults to none.
+   */
+  async updatePolicy(
+    sandboxName: string,
+    policy: OpenshellPolicy,
+    gateway: string,
+    options?: { removeRules?: string[] },
+  ): Promise<void> {
     const client = await this.sdkClientManager.getClient(gateway);
     const config = await client.sandbox.getConfig(sandboxName);
     const currentPolicy = config.policy;
     // The gateway adds provider rules back when composing the effective policy.
     const baseNetworkPolicies = Object.fromEntries(
-      Object.entries(currentPolicy?.networkPolicies ?? {}).filter(([name]) => !name.startsWith('_provider_')),
+      Object.entries(currentPolicy?.networkPolicies ?? {}).filter(
+        ([name]) => !name.startsWith('_provider_') && !options?.removeRules?.includes(name),
+      ),
     );
     const result = await client.sandbox.setPolicy(sandboxName, {
       version: currentPolicy?.version ?? policy.version,

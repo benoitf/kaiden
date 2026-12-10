@@ -11,6 +11,7 @@ import AcpSessionList from '/@/kaiden/lib/acp-sessions/AcpSessionList.svelte';
 import AgentWorkspaceCreate from '/@/kaiden/lib/agent-workspaces/AgentWorkspaceCreate.svelte';
 import AgentWorkspaceDetails from '/@/kaiden/lib/agent-workspaces/AgentWorkspaceDetails.svelte';
 import AgentWorkspaceList from '/@/kaiden/lib/agent-workspaces/AgentWorkspaceList.svelte';
+import BoundaryDemo from '/@/kaiden/lib/boundary-demo/BoundaryDemo.svelte';
 import ProjectCreate from '/@/kaiden/lib/projects/ProjectCreate.svelte';
 import ProjectDetails from '/@/kaiden/lib/projects/ProjectDetails.svelte';
 import ProjectList from '/@/kaiden/lib/projects/ProjectList.svelte';
@@ -241,6 +242,9 @@ tablePersistence.storage = new PodmanDesktopStoragePersist();
           </Route>
           <Route path="/create" breadcrumb="Create">
             <AgentWorkspaceCreate />
+          </Route>
+          <Route path="/boundary-demo/:option" breadcrumb="Boundary UX demo" let:meta>
+            <BoundaryDemo option={meta.params.option} />
           </Route>
           <Route path="/:id/*" breadcrumb="Sandbox Details" let:meta navigationHint="details">
             <AgentWorkspaceDetails workspaceId={decodeURIComponent(meta.params.id)} />

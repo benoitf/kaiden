@@ -151,6 +151,8 @@ import type { PullEvent } from '/@api/pull-event';
 import type { RagEnvironment } from '/@api/rag/rag-environment';
 import type { ExtensionBanner, RecommendedRegistry } from '/@api/recommendations/recommendations';
 import type { ReleaseNotesInfo } from '/@api/release-notes-info';
+import type { SandboxHostInfo, SandboxPendingRequest } from '/@api/sandbox-network-info';
+import type { SandboxTemplateInfo, SandboxTemplateSaveOptions } from '/@api/sandbox-template-info';
 import type { GatewaySecretInfo, SecretCreateOptions, SecretName } from '/@api/secret-info';
 import type { SemanticRouterConfigInfo, SemanticRouterInfo } from '/@api/semantic-router-info';
 import type { SkillFileContent, SkillFolderInfo, SkillInfo, SkillResourceEntry } from '/@api/skill/skill-info';
@@ -634,6 +636,58 @@ export function initExposure(): void {
     'updateWorkspaceProject',
     async (id: string, options: WorkspaceProjectUpdateOptions): Promise<WorkspaceProjectInfo> => {
       return ipcInvoke('workspace-project-manager:update', id, options);
+    },
+  );
+
+  // Sandbox templates
+  contextBridge.exposeInMainWorld('listSandboxTemplates', async (folder?: string): Promise<SandboxTemplateInfo[]> => {
+    return ipcInvoke('sandbox-template-manager:list', folder);
+  });
+
+  contextBridge.exposeInMainWorld(
+    'saveSandboxTemplate',
+    async (options: SandboxTemplateSaveOptions): Promise<SandboxTemplateInfo> => {
+      return ipcInvoke('sandbox-template-manager:save', options);
+    },
+  );
+
+  contextBridge.exposeInMainWorld('removeSandboxTemplate', async (id: string, folder?: string): Promise<void> => {
+    return ipcInvoke('sandbox-template-manager:remove', id, folder);
+  });
+
+  // Live network boundary of a running sandbox
+  contextBridge.exposeInMainWorld(
+    'getSandboxHosts',
+    async (sandbox: string, gateway: string): Promise<SandboxHostInfo[]> => {
+      return ipcInvoke('openshell-sandbox-network:getHosts', sandbox, gateway);
+    },
+  );
+
+  contextBridge.exposeInMainWorld(
+    'setSandboxHosts',
+    async (sandbox: string, gateway: string, hosts: string[]): Promise<void> => {
+      return ipcInvoke('openshell-sandbox-network:setHosts', sandbox, gateway, hosts);
+    },
+  );
+
+  contextBridge.exposeInMainWorld(
+    'listSandboxPendingRequests',
+    async (sandbox: string, gateway: string): Promise<SandboxPendingRequest[]> => {
+      return ipcInvoke('openshell-sandbox-network:listPending', sandbox, gateway);
+    },
+  );
+
+  contextBridge.exposeInMainWorld(
+    'approveSandboxPendingRequest',
+    async (sandbox: string, gateway: string, id: string, reviewToken: string): Promise<void> => {
+      return ipcInvoke('openshell-sandbox-network:approve', sandbox, gateway, id, reviewToken);
+    },
+  );
+
+  contextBridge.exposeInMainWorld(
+    'rejectSandboxPendingRequest',
+    async (sandbox: string, gateway: string, id: string): Promise<void> => {
+      return ipcInvoke('openshell-sandbox-network:reject', sandbox, gateway, id);
     },
   );
 

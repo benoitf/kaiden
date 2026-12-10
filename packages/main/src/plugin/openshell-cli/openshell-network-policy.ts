@@ -29,6 +29,7 @@ import {
 import { injectable } from 'inversify';
 
 import type { NetworkConfiguration } from '/@api/agent-workspace-info.js';
+import type { SandboxHostSource } from '/@api/sandbox-network-info.js';
 
 export type OpenshellPolicy = MessageInitShape<typeof SandboxPolicySchema>;
 
@@ -55,6 +56,16 @@ export interface NetworkDestination {
 
 @injectable()
 export class OpenshellNetworkPolicy {
+  /** Name of the policy rule holding the hosts the user allowed. */
+  readonly userRuleName = NETWORK_RULE_NAME;
+
+  /** Tells who a network policy rule of a sandbox comes from. */
+  getRuleSource(ruleName: string): SandboxHostSource {
+    if (ruleName === NETWORK_RULE_NAME) return 'user';
+    if (ruleName === MODEL_RULE_NAME) return 'model';
+    return ruleName.startsWith('_provider_') ? 'credential' : 'other';
+  }
+
   /**
    * strip down arguments from command to match only binary to network policy binaries field
    *

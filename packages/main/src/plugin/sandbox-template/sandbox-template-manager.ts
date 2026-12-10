@@ -1,0 +1,229 @@
+/**********************************************************************
+ * Copyright (C) 2026 Red Hat, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ ***********************************************************************/
+
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { inject, injectable } from 'inversify';
+
+import { HostPresetRegistry } from '/@/plugin/agent-workspace/host-preset-registry.js';
+import { IPCHandle } from '/@/plugin/api.js';
+import { Directories } from '/@/plugin/directories.js';
+import { resolveHomePath } from '/@/plugin/util/resolve-home-path.js';
+import type { AgentWorkspaceMount } from '/@api/agent-workspace-info.js';
+import { ApiSenderType } from '/@api/api-sender/api-sender-type.js';
+import type {
+  SandboxTemplateContent,
+  SandboxTemplateInfo,
+  SandboxTemplateSaveOptions,
+  SandboxTemplateScope,
+} from '/@api/sandbox-template-info.js';
+
+/**
+ * Sandbox templates from three places: the project folder (`.kaiden/templates`, shared through git),
+ * the user's templates directory, and built-in starters.
+ */
+@injectable()
+export class SandboxTemplateManager {
+  constructor(
+    @inject(ApiSenderType) private readonly apiSender: ApiSenderType,
+    @inject(IPCHandle) private readonly ipcHandle: IPCHandle,
+    @inject(Directories) private readonly directories: Directories,
+    @inject(HostPresetRegistry) private readonly hostPresetRegistry: HostPresetRegistry,
+  ) {}
+
+  init(): void {
+    this.ipcHandle(
+      'sandbox-template-manager:list',
+      async (_listener: unknown, folder?: string): Promise<SandboxTemplateInfo[]> => {
+        return this.list(folder);
+      },
+    );
+
+    this.ipcHandle(
+      'sandbox-template-manager:save',
+      async (_listener: unknown, options: SandboxTemplateSaveOptions): Promise<SandboxTemplateInfo> => {
+        return this.save(options);
+      },
+    );
+
+    this.ipcHandle(
+      'sandbox-template-manager:remove',
+      async (_listener: unknown, id: string, folder?: string): Promise<void> => {
+        return this.remove(id, folder);
+      },
+    );
+  }
+
+  async list(folder?: string): Promise<SandboxTemplateInfo[]> {
+    const repo = folder ? await this.readDirectory(this.getRepositoryDirectory(folder), 'repo') : [];
+    const user = await this.readDirectory(this.directories.getSandboxTemplatesDirectory(), 'user');
+    return [...repo, ...user, ...this.getBuiltins()];
+  }
+
+  async save(options: SandboxTemplateSaveOptions): Promise<SandboxTemplateInfo> {
+    const template = this.parseContent(options.template, '');
+    const fileName = this.getSafeFileName(template.name);
+    const dir = this.getWritableDirectory(options.scope, options.folder);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${fileName}.json`), JSON.stringify(template, undefined, 2), 'utf-8');
+    this.apiSender.send('sandbox-template-update');
+    return { ...template, id: `${options.scope}:${fileName}`, scope: options.scope };
+  }
+
+  async remove(id: string, folder?: string): Promise<void> {
+    const separator = id.indexOf(':');
+    const scope = id.slice(0, separator);
+    if (scope !== 'repo' && scope !== 'user') {
+      throw new Error(`Sandbox template "${id}" cannot be removed`);
+    }
+    const fileName = this.getSafeFileName(id.slice(separator + 1));
+    await rm(join(this.getWritableDirectory(scope, folder), `${fileName}.json`));
+    this.apiSender.send('sandbox-template-update');
+  }
+
+  protected getBuiltins(): SandboxTemplateInfo[] {
+    const empty = { mounts: [], secrets: [], skills: [], mcpServers: [] };
+    const presets = this.hostPresetRegistry.getHostPresets().map(
+      (preset): SandboxTemplateInfo => ({
+        ...empty,
+        id: `builtin:preset-${preset.id}`,
+        scope: 'builtin',
+        name: preset.name,
+        description: preset.description,
+        network: { mode: 'deny', hosts: preset.hosts.map(h => h.hostname) },
+      }),
+    );
+    return [
+      {
+        ...empty,
+        id: 'builtin:locked-down',
+        scope: 'builtin',
+        name: 'Locked down',
+        description: 'Work on the project folder with the network closed.',
+        network: { mode: 'deny' },
+      },
+      {
+        ...empty,
+        id: 'builtin:registries',
+        scope: 'builtin',
+        name: 'Developer registries',
+        description: 'Project folder plus the npm and PyPI registries.',
+        network: { mode: 'deny', hosts: ['registry.npmjs.org', 'pypi.python.org'] },
+      },
+      ...presets,
+    ];
+  }
+
+  private getRepositoryDirectory(folder: string): string {
+    return join(resolveHomePath(folder), '.kaiden', 'templates');
+  }
+
+  private getWritableDirectory(scope: Exclude<SandboxTemplateScope, 'builtin'>, folder?: string): string {
+    if (scope === 'user') {
+      return this.directories.getSandboxTemplatesDirectory();
+    }
+    if (!folder) {
+      throw new Error('A project folder is required for a repository template');
+    }
+    return this.getRepositoryDirectory(folder);
+  }
+
+  // keeps the name usable as a file name and prevents escaping the templates directory
+  private getSafeFileName(name: string): string {
+    const safe = name
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, '-')
+      .replace(/^[.-]+/, '');
+    if (!safe) {
+      throw new Error(`"${name}" is not a valid sandbox template name`);
+    }
+    return safe;
+  }
+
+  private async readDirectory(dir: string, scope: SandboxTemplateScope): Promise<SandboxTemplateInfo[]> {
+    let files: string[];
+    try {
+      files = (await readdir(dir)).filter(f => f.endsWith('.json')).toSorted((a, b) => a.localeCompare(b));
+    } catch (err: unknown) {
+      // no templates directory yet is the normal case
+      if (!(err instanceof Error && 'code' in err && err.code === 'ENOENT')) {
+        console.warn(`Could not read sandbox templates from ${dir}`, err);
+      }
+      return [];
+    }
+
+    const templates: SandboxTemplateInfo[] = [];
+    for (const file of files) {
+      const fileName = file.slice(0, -'.json'.length);
+      try {
+        const raw: unknown = JSON.parse(await readFile(join(dir, file), 'utf-8'));
+        templates.push({ ...this.parseContent(raw, fileName), id: `${scope}:${fileName}`, scope });
+      } catch (err: unknown) {
+        // template files come from a git repository or are hand-written: skip the broken ones
+        console.warn(`Ignoring invalid sandbox template ${join(dir, file)}`, err);
+      }
+    }
+    return templates;
+  }
+
+  /** Builds a template from untrusted JSON, keeping only the known fields. */
+  private parseContent(raw: unknown, fallbackName: string): SandboxTemplateContent {
+    if (typeof raw !== 'object' || !raw) {
+      throw new Error('a template must be a JSON object');
+    }
+    const name = 'name' in raw && typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : fallbackName;
+    if (!name) {
+      throw new Error('a template needs a name');
+    }
+    const network = 'network' in raw && typeof raw.network === 'object' && raw.network ? raw.network : {};
+    const hosts = this.parseStrings(network, 'hosts');
+    return {
+      name,
+      description: this.parseString(raw, 'description'),
+      agent: this.parseString(raw, 'agent'),
+      image: this.parseString(raw, 'image'),
+      network: {
+        mode: 'mode' in network && network.mode === 'allow' ? 'allow' : 'deny',
+        hosts: hosts.length > 0 ? hosts : undefined,
+      },
+      mounts: 'mounts' in raw && Array.isArray(raw.mounts) ? raw.mounts.map(m => this.parseMount(m)) : [],
+      secrets: this.parseStrings(raw, 'secrets'),
+      skills: this.parseStrings(raw, 'skills'),
+      mcpServers: this.parseStrings(raw, 'mcpServers'),
+    };
+  }
+
+  private parseMount(raw: unknown): AgentWorkspaceMount {
+    if (typeof raw !== 'object' || !raw || !('host' in raw) || typeof raw.host !== 'string' || !raw.host) {
+      throw new Error('a mount needs a host path');
+    }
+    const target = 'target' in raw && typeof raw.target === 'string' ? raw.target : '';
+    return { host: raw.host, target, ro: 'ro' in raw && raw.ro === true };
+  }
+
+  private parseString(raw: object, key: string): string | undefined {
+    const value = Object.entries(raw).find(([k]) => k === key)?.[1];
+    return typeof value === 'string' && value ? value : undefined;
+  }
+
+  private parseStrings(raw: object, key: string): string[] {
+    const value: unknown = Object.entries(raw).find(([k]) => k === key)?.[1];
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v !== '') : [];
+  }
+}

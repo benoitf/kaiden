@@ -49,6 +49,22 @@ beforeEach(() => {
   getSandboxPolicyStatus.mockResolvedValue({ revision: { status: PolicyStatus.LOADED } });
 });
 
+test('drops the network rules listed in removeRules', async () => {
+  getConfig.mockResolvedValue({
+    policy: {
+      version: 1,
+      networkPolicies: {
+        'kdn-network': { endpoints: [{ host: 'example.com', port: 443 }], binaries: [] },
+        'kdn-model': { endpoints: [{ host: 'inference.example.com', port: 443 }], binaries: [] },
+      },
+    },
+  });
+
+  await manager.updatePolicy('my-sandbox', { version: 1 }, 'remote', { removeRules: ['kdn-network'] });
+
+  expect(Object.keys(setPolicy.mock.calls[0]?.[1].networkPolicies)).toEqual(['kdn-model']);
+});
+
 test('preserves existing policy and applies structured network and model rules on the selected gateway', async () => {
   const existingPolicy = {
     version: 1,

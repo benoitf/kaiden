@@ -47,6 +47,7 @@ export class LegacyDirectories implements Directories {
   private readonly desktopAppHomeDir: string;
   private readonly skillsDirectory: string;
   private readonly workspaceProjectsDirectory: string;
+  private readonly sandboxTemplatesDirectory: string;
   private readonly semanticRoutersDirectory: string;
   private readonly agentWorkspacesConfigDirectory: string;
   private readonly acpSessionsDirectory: string;
@@ -72,6 +73,7 @@ export class LegacyDirectories implements Directories {
     this.safeStorageDirectory = path.resolve(this.desktopAppHomeDir, 'safe-storage');
     this.skillsDirectory = path.resolve(this.desktopAppHomeDir, 'skills');
     this.workspaceProjectsDirectory = path.resolve(this.desktopAppHomeDir, 'workspace-projects');
+    this.sandboxTemplatesDirectory = path.resolve(this.desktopAppHomeDir, 'sandbox-templates');
     this.semanticRoutersDirectory = path.resolve(this.desktopAppHomeDir, 'semantic-routers');
     this.agentWorkspacesConfigDirectory = path.resolve(this.desktopAppHomeDir, 'agent-workspaces');
     this.acpSessionsDirectory = path.resolve(this.desktopAppHomeDir, 'acp-sessions');
@@ -129,6 +131,10 @@ export class LegacyDirectories implements Directories {
 
   getWorkspaceProjectsDirectory(): string {
     return this.workspaceProjectsDirectory;
+  }
+
+  getSandboxTemplatesDirectory(): string {
+    return this.sandboxTemplatesDirectory;
   }
 
   getSemanticRoutersDirectory(): string {

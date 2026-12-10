@@ -242,6 +242,8 @@ export const OpenshellProfileSchema = z.looseObject({
   description: z.string().optional(),
   credentials: z.array(OpenshellProfileCredentialSchema).optional(),
   binaries: z.array(z.string()).optional(),
+  /** Hosts the credentials of this profile are injected for. */
+  hosts: z.array(z.string()).optional(),
 });
 
 export type OpenshellProfile = z.output<typeof OpenshellProfileSchema>;

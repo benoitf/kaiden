@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onDestroy, onMount } from 'svelte';
 
+import BoundaryDemoSwitch from '/@/kaiden/lib/boundary-demo/BoundaryDemoSwitch.svelte';
 import TaskIndicator from '/@/lib/statusbar/TaskIndicator.svelte';
 import { onDidChangeConfiguration } from '/@/stores/configurationProperties';
 import { statusBarEntries } from '/@/stores/statusbar';
@@ -94,6 +95,7 @@ onDestroy(() => {
     {#each rightEntries as entry, index (index)}
       <StatusBarItem entry={entry} />
     {/each}
+    <BoundaryDemoSwitch />
     {#if experimentalTaskStatusBar}
       <TaskIndicator />
     {/if}

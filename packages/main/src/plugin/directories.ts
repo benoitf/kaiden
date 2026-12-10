@@ -28,6 +28,7 @@ export interface Directories {
   getManagedDefaultsDirectory(): string;
   getSkillsDirectory(): string;
   getWorkspaceProjectsDirectory(): string;
+  getSandboxTemplatesDirectory(): string;
   getSemanticRoutersDirectory(): string;
   getAgentWorkspacesConfigDirectory(): string;
   getAcpSessionsDirectory(): string;

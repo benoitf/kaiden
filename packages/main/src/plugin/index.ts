@@ -86,10 +86,12 @@ import { OpenshellNetworkPolicy } from '/@/plugin/openshell-cli/openshell-networ
 import { OpenshellPolicyManager } from '/@/plugin/openshell-cli/openshell-policy-manager.js';
 import { OpenshellProfileOwnership } from '/@/plugin/openshell-cli/openshell-profile-ownership.js';
 import { OpenshellProfileSynchronizer } from '/@/plugin/openshell-cli/openshell-profile-synchronizer.js';
+import { OpenshellSandboxNetwork } from '/@/plugin/openshell-cli/openshell-sandbox-network.js';
 import { OpenshellSdkClientManager } from '/@/plugin/openshell-cli/openshell-sdk-client-manager.js';
 import { OpenshellSdkFileTransfer } from '/@/plugin/openshell-cli/openshell-sdk-file-transfer.js';
 import { OpenShellRegistry } from '/@/plugin/openshell-registry.js';
 import { RagEnvironmentRegistry } from '/@/plugin/rag-environment-registry.js';
+import { SandboxTemplateManager } from '/@/plugin/sandbox-template/sandbox-template-manager.js';
 import { SchedulerRegistry } from '/@/plugin/scheduler/scheduler-registry.js';
 import { DefaultProviderFactory } from '/@/plugin/secret-manager/default-provider-factory.js';
 import { GcloudAdcProviderFactory } from '/@/plugin/secret-manager/gcloud-adc-provider-factory.js';
@@ -626,6 +628,7 @@ export class PluginSystem {
     container.bind<OpenshellNetworkPolicy>(OpenshellNetworkPolicy).toSelf().inSingletonScope();
     container.bind<WorkspaceConfigWriter>(WorkspaceConfigWriter).toSelf().inSingletonScope();
     container.bind<OpenshellPolicyManager>(OpenshellPolicyManager).toSelf();
+    container.bind<OpenshellSandboxNetwork>(OpenshellSandboxNetwork).toSelf().inSingletonScope();
     container.bind<OpenshellGatewayManager>(OpenshellGatewayManager).toSelf().inSingletonScope();
     container.bind<OpenshellSdkClientManager>(OpenshellSdkClientManager).toSelf().inSingletonScope();
     container.bind<OpenshellSdkFileTransfer>(OpenshellSdkFileTransfer).toSelf().inSingletonScope();
@@ -652,6 +655,7 @@ export class PluginSystem {
     container.bind<SecretManager>(SecretManager).toSelf().inSingletonScope();
     container.bind<SkillManager>(SkillManager).toSelf().inSingletonScope();
     container.bind<WorkspaceProjectManager>(WorkspaceProjectManager).toSelf().inSingletonScope();
+    container.bind<SandboxTemplateManager>(SandboxTemplateManager).toSelf().inSingletonScope();
     container.bind<SemanticRouterManager>(SemanticRouterManager).toSelf().inSingletonScope();
     container.bind<TrayMenuRegistry>(TrayMenuRegistry).toSelf().inSingletonScope();
     container.bind<InputQuickPickRegistry>(InputQuickPickRegistry).toSelf().inSingletonScope();
@@ -760,6 +764,8 @@ export class PluginSystem {
 
     container.get<AddonRegistry>(AddonRegistry).init();
     container.get<HostPresetRegistry>(HostPresetRegistry).init();
+    container.get<SandboxTemplateManager>(SandboxTemplateManager).init();
+    container.get<OpenshellSandboxNetwork>(OpenshellSandboxNetwork).init();
 
     const inferenceManager = container.get<InferenceManager>(InferenceManager);
     inferenceManager.init();
