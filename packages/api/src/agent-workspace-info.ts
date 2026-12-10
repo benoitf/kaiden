@@ -83,4 +83,22 @@ export interface AgentWorkspaceCreateOptions {
    * Defaults to no extra addon images.
    */
   addonImages?: string[];
+  /**
+   * Id of the sandbox template the workspace is started from. Stored in the `TEMPLATE_LABEL` sandbox label.
+   * Defaults to no template.
+   */
+  template?: string;
+  /**
+   * Compute resources requested for the sandbox.
+   * Defaults to what the gateway gives a sandbox.
+   */
+  resources?: AgentWorkspaceResources;
+}
+
+/** Compute resources of a sandbox. */
+export interface AgentWorkspaceResources {
+  /** Number of CPUs. Defaults to the gateway default. */
+  cpu?: number;
+  /** Memory in GiB. Defaults to the gateway default. */
+  memoryGiB?: number;
 }

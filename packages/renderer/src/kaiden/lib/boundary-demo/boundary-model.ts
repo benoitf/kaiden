@@ -21,6 +21,7 @@
 import type {
   AgentWorkspaceCreateOptions,
   AgentWorkspaceMount,
+  AgentWorkspaceResources,
   NetworkConfiguration,
 } from '/@api/agent-workspace-info';
 import type { MCPRemoteServerInfo } from '/@api/mcp/mcp-server-info';
@@ -85,6 +86,7 @@ export interface BoundaryInput {
   agent?: BoundaryEquipment;
   model?: BoundaryEquipment;
   image?: BoundaryEquipment;
+  size?: BoundaryEquipment;
   /** What exists on this machine, to flag template items that cannot be applied. */
   known: {
     /** secret name → hosts it is injected for */
@@ -114,6 +116,9 @@ export interface CreateContext {
   /** skill name → folder path */
   skillPaths: Record<string, string>;
   mcpServers: readonly MCPRemoteServerInfo[];
+  /** Project the sandbox belongs to. */
+  project?: string;
+  resources?: AgentWorkspaceResources;
 }
 
 export function emptyTweaks(): BoundaryTweaks {
@@ -216,6 +221,7 @@ export function resolve(input: BoundaryInput): Boundary {
   equipment('Agent', input.agent);
   equipment('Model', input.model);
   equipment('Image', input.image);
+  equipment('Size', input.size);
   const skill = (layer: Layer, name: string): void =>
     push('equip', layer, name, {
       kind: 'Skill',
@@ -298,6 +304,28 @@ export function toCreateOptions(b: Boundary, ctx: CreateContext): AgentWorkspace
     secrets: orUndefined(ids(b.creds)),
     mounts: orUndefined(mounts(b)),
     mcp: servers.length > 0 || commands.length > 0 ? mcp : undefined,
+    ...extras(b, ctx),
+  };
+}
+
+/** Options only set when the template or the context asks for them, so plain starts stay unchanged. */
+function extras(b: Boundary, ctx: CreateContext): Partial<AgentWorkspaceCreateOptions> {
+  const t = b.template;
+  const environment = (t.environment ?? []).map(v => ({ name: v.name, value: v.value }));
+  const hasConfiguration = environment.length > 0 || (t.ports?.length ?? 0) > 0;
+  return {
+    ...(ctx.project ? { project: ctx.project } : {}),
+    ...(t.id ? { template: t.id } : {}),
+    ...(ctx.resources ? { resources: ctx.resources } : {}),
+    ...(t.addonImages?.length ? { addonImages: t.addonImages } : {}),
+    ...(hasConfiguration
+      ? {
+          workspaceConfiguration: {
+            ...(environment.length > 0 ? { environment } : {}),
+            ...(t.ports?.length ? { ports: t.ports } : {}),
+          },
+        }
+      : {}),
   };
 }
 

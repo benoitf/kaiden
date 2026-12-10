@@ -56,6 +56,7 @@ import {
   PROFILE_LABEL,
   PROJECT_LABEL,
   SECRET_LABEL,
+  TEMPLATE_LABEL,
   WORKSPACE_LABEL,
 } from '/@api/openshell-gateway-info.js';
 import type { TaskState, TaskStatus } from '/@api/taskInfo.js';
@@ -640,6 +641,24 @@ describe('create – OpenShell mode', () => {
         },
       }),
     );
+  });
+
+  test('stores the template the sandbox is started from as an encoded template label', async () => {
+    await manager.create({ ...defaultOptions, template: 'repo:dev' });
+
+    expect(vi.mocked(sdkSandbox.create).mock.calls[0]?.[0]?.labels).toEqual(
+      expect.objectContaining(encodeWorkspaceLabels('repo:dev', TEMPLATE_LABEL)),
+    );
+  });
+
+  test('requests the resources of the sandbox as limits in the raw spec', async () => {
+    await manager.create({ ...defaultOptions, resources: { cpu: 2, memoryGiB: 4 } });
+
+    const limits = { cpu: '2', memory: '4Gi' };
+    expect(vi.mocked(sdkSandbox.create).mock.calls[0]?.[0]?.rawSpec?.template?.resources).toEqual({
+      limits,
+      requests: limits,
+    });
   });
 
   test('stores the agent and selected addon images, without duplicates, as an encoded addon images label', async () => {
@@ -1833,6 +1852,23 @@ describe('list', () => {
     expect(openshellSdkClientManager.getClient).toHaveBeenCalledWith('kaiden');
     expect(result).toHaveLength(2);
     expect(result.flatMap(gw => gw.sandboxes).map(s => s.id)).toEqual(['ws-1', 'ws-2']);
+  });
+
+  test('decodes the template label into the template field', async () => {
+    mockSdkListSandboxes([
+      {
+        id: 'ws-1',
+        name: 'test-workspace-1',
+        phase: 'ready',
+        labels: encodeWorkspaceLabels('repo:dev', TEMPLATE_LABEL),
+        resourceVersion: '1',
+      },
+      { id: 'ws-2', name: 'test-workspace-2', phase: 'ready', labels: { gateway: 'kaiden' }, resourceVersion: '2' },
+    ]);
+
+    const result = await manager.listOpenshellSandboxes(TEST_GATEWAY.name);
+
+    expect(result[0]?.sandboxes.map(s => s.template)).toEqual(['repo:dev', undefined]);
   });
 
   test('decodes the project label into the project field', async () => {

@@ -9,14 +9,17 @@ import AcpSessionDetail from '/@/kaiden/lib/acp-sessions/AcpSessionDetail.svelte
 import AcpSessionLayout from '/@/kaiden/lib/acp-sessions/AcpSessionLayout.svelte';
 import AcpSessionList from '/@/kaiden/lib/acp-sessions/AcpSessionList.svelte';
 import AgentWorkspaceCreate from '/@/kaiden/lib/agent-workspaces/AgentWorkspaceCreate.svelte';
-import AgentWorkspaceDetails from '/@/kaiden/lib/agent-workspaces/AgentWorkspaceDetails.svelte';
-import AgentWorkspaceList from '/@/kaiden/lib/agent-workspaces/AgentWorkspaceList.svelte';
 import BoundaryDemo from '/@/kaiden/lib/boundary-demo/BoundaryDemo.svelte';
 import ProjectCreate from '/@/kaiden/lib/projects/ProjectCreate.svelte';
-import ProjectDetails from '/@/kaiden/lib/projects/ProjectDetails.svelte';
-import ProjectList from '/@/kaiden/lib/projects/ProjectList.svelte';
 import RAGEnvironmentDetails from '/@/kaiden/lib/rag/RAGEnvironmentDetails.svelte';
 import RAGEnvironmentList from '/@/kaiden/lib/rag/RAGEnvironmentList.svelte';
+import TemplateEditorPage from '/@/kaiden/lib/sandbox-templates/TemplateEditorPage.svelte';
+import TemplatesPage from '/@/kaiden/lib/sandbox-templates/TemplatesPage.svelte';
+import NewSandboxPage from '/@/kaiden/lib/sandboxes/NewSandboxPage.svelte';
+import ProjectPage from '/@/kaiden/lib/sandboxes/ProjectPage.svelte';
+import SandboxDetailsPage from '/@/kaiden/lib/sandboxes/SandboxDetailsPage.svelte';
+import SandboxListPage from '/@/kaiden/lib/sandboxes/SandboxListPage.svelte';
+import SandboxShell from '/@/kaiden/lib/sandboxes/SandboxShell.svelte';
 import { parseExtensionListRequest } from '/@/lib/extensions/extension-list';
 import KubernetesRoot from '/@/lib/kube/KubernetesRoot.svelte';
 import PinActions from '/@/lib/statusbar/PinActions.svelte';
@@ -203,6 +206,9 @@ tablePersistence.storage = new PodmanDesktopStoragePersist();
       {#if meta.url.startsWith('/preferences')}
         <PreferencesNavigation meta={meta} />
       {/if}
+      {#if /^\/(agent-workspaces|projects|sandbox-templates)(\/|$)/.test(meta.url)}
+        <SandboxShell />
+      {/if}
       {#each $navigationRegistry.filter(item => item.type === 'submenu') as navigationRegistryItem, index (index)}
         {#if meta.url.startsWith(navigationRegistryItem.link) && navigationRegistryItem.items?.length}
           <SubmenuNavigation meta={meta} title={navigationRegistryItem.tooltip} link={navigationRegistryItem.link} items={navigationRegistryItem.items} />
@@ -238,7 +244,13 @@ tablePersistence.storage = new PodmanDesktopStoragePersist();
 
         <Route path="/agent-workspaces/*" breadcrumb="Agentic Sandboxes" navigationHint="root" firstmatch>
           <Route path="/" breadcrumb="Agentic Sandboxes" navigationHint="root">
-            <AgentWorkspaceList />
+            <SandboxListPage />
+          </Route>
+          <Route path="/waiting" breadcrumb="Waiting" navigationHint="root">
+            <SandboxListPage filter="waiting" />
+          </Route>
+          <Route path="/new" breadcrumb="New sandbox" let:meta>
+            <NewSandboxPage query={meta.query} />
           </Route>
           <Route path="/create" breadcrumb="Create">
             <AgentWorkspaceCreate />
@@ -247,19 +259,31 @@ tablePersistence.storage = new PodmanDesktopStoragePersist();
             <BoundaryDemo option={meta.params.option} />
           </Route>
           <Route path="/:id/*" breadcrumb="Sandbox Details" let:meta navigationHint="details">
-            <AgentWorkspaceDetails workspaceId={decodeURIComponent(meta.params.id)} />
+            <SandboxDetailsPage workspaceId={decodeURIComponent(meta.params.id)} />
+          </Route>
+        </Route>
+
+        <Route path="/sandbox-templates/*" breadcrumb="Sandbox templates" navigationHint="root" firstmatch>
+          <Route path="/" breadcrumb="Sandbox templates" navigationHint="root">
+            <TemplatesPage />
+          </Route>
+          <Route path="/new" breadcrumb="New sandbox template" let:meta>
+            <TemplateEditorPage query={meta.query} />
+          </Route>
+          <Route path="/edit/:id" breadcrumb="Template editor" let:meta>
+            <TemplateEditorPage id={decodeURIComponent(meta.params.id)} query={meta.query} />
           </Route>
         </Route>
 
         <Route path="/projects/*" breadcrumb="Projects" navigationHint="root" firstmatch>
           <Route path="/" breadcrumb="Projects" navigationHint="root">
-            <ProjectList />
+            <SandboxListPage />
           </Route>
           <Route path="/create" breadcrumb="New Project">
             <ProjectCreate />
           </Route>
           <Route path="/:id/*" breadcrumb="Project Details" let:meta navigationHint="details">
-            <ProjectDetails projectId={decodeURIComponent(meta.params.id)} />
+            <ProjectPage projectId={decodeURIComponent(meta.params.id)} />
           </Route>
         </Route>
 

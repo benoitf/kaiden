@@ -139,6 +139,7 @@ test('option A: Start creates the sandbox with the boundary of the template', as
     secrets: ['github'],
     mounts: [{ host: '~/datasets', target: '', ro: true }],
     mcp: undefined,
+    template: 'repo:dev',
   });
   expect(router.goto).toHaveBeenCalledWith('/agent-workspaces');
 });

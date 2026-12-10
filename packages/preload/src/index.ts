@@ -151,8 +151,13 @@ import type { PullEvent } from '/@api/pull-event';
 import type { RagEnvironment } from '/@api/rag/rag-environment';
 import type { ExtensionBanner, RecommendedRegistry } from '/@api/recommendations/recommendations';
 import type { ReleaseNotesInfo } from '/@api/release-notes-info';
+import type { SandboxChanges } from '/@api/sandbox-changes-info';
 import type { SandboxHostInfo, SandboxPendingRequest } from '/@api/sandbox-network-info';
-import type { SandboxTemplateInfo, SandboxTemplateSaveOptions } from '/@api/sandbox-template-info';
+import type {
+  SandboxTemplateContent,
+  SandboxTemplateInfo,
+  SandboxTemplateSaveOptions,
+} from '/@api/sandbox-template-info';
 import type { GatewaySecretInfo, SecretCreateOptions, SecretName } from '/@api/secret-info';
 import type { SemanticRouterConfigInfo, SemanticRouterInfo } from '/@api/semantic-router-info';
 import type { SkillFileContent, SkillFolderInfo, SkillInfo, SkillResourceEntry } from '/@api/skill/skill-info';
@@ -164,6 +169,7 @@ import type { VolumeInspectInfo, VolumeListInfo } from '/@api/volume-info';
 import type { WebviewInfo } from '/@api/webview-info';
 import type { WelcomeMessages } from '/@api/welcome-info';
 import type {
+  ProjectStackInfo,
   WorkspaceProjectAnalysis,
   WorkspaceProjectCreateOptions,
   WorkspaceProjectInfo,
@@ -639,6 +645,10 @@ export function initExposure(): void {
     },
   );
 
+  contextBridge.exposeInMainWorld('detectProjectStack', async (folder: string): Promise<ProjectStackInfo> => {
+    return ipcInvoke('project-stack-detector:detect', folder);
+  });
+
   // Sandbox templates
   contextBridge.exposeInMainWorld('listSandboxTemplates', async (folder?: string): Promise<SandboxTemplateInfo[]> => {
     return ipcInvoke('sandbox-template-manager:list', folder);
@@ -651,9 +661,33 @@ export function initExposure(): void {
     },
   );
 
+  contextBridge.exposeInMainWorld('parseSandboxTemplate', async (text: string): Promise<SandboxTemplateContent> => {
+    return ipcInvoke('sandbox-template-manager:parse', text);
+  });
+
   contextBridge.exposeInMainWorld('removeSandboxTemplate', async (id: string, folder?: string): Promise<void> => {
     return ipcInvoke('sandbox-template-manager:remove', id, folder);
   });
+
+  // Lifecycle of an existing sandbox
+  contextBridge.exposeInMainWorld('stopSandbox', async (sandbox: string, gateway: string): Promise<void> => {
+    return ipcInvoke('openshell-sandbox-lifecycle:stop', sandbox, gateway);
+  });
+
+  contextBridge.exposeInMainWorld('startSandbox', async (sandbox: string, gateway: string): Promise<void> => {
+    return ipcInvoke('openshell-sandbox-lifecycle:start', sandbox, gateway);
+  });
+
+  contextBridge.exposeInMainWorld('restartSandbox', async (sandbox: string, gateway: string): Promise<void> => {
+    return ipcInvoke('openshell-sandbox-lifecycle:restart', sandbox, gateway);
+  });
+
+  contextBridge.exposeInMainWorld(
+    'getSandboxChanges',
+    async (sandbox: string, gateway: string, sourcePath?: string): Promise<SandboxChanges> => {
+      return ipcInvoke('openshell-sandbox-lifecycle:getChanges', sandbox, gateway, sourcePath);
+    },
+  );
 
   // Live network boundary of a running sandbox
   contextBridge.exposeInMainWorld(

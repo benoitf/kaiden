@@ -34,6 +34,42 @@ export interface WorkspaceProjectInfo {
   secrets: string[];
   filesystem: FilesystemConfiguration;
   network: NetworkConfiguration;
+  /** Id of the sandbox template suggested first for this project. Defaults to the one detected from its code. */
+  defaultTemplateId?: string;
+  /** Saved starts shown on the project's Start button. Defaults to none. */
+  startShortcuts?: WorkspaceProjectStartShortcut[];
+  /** Shown first in the project list. Defaults to false. */
+  pinned?: boolean;
+}
+
+/** A sandbox template plus every choice made once, to start a sandbox in one click. */
+export interface WorkspaceProjectStartShortcut {
+  id: string;
+  templateId: string;
+  /** Agent id. */
+  agent: string;
+  /** Model used with the agent; the user's default model for the agent when not set. */
+  model?: { providerId: string; label: string };
+  /** Answers to the template parameters. Defaults to each parameter's default. */
+  parameters?: Record<string, string>;
+  /** Timestamp of the last start, in milliseconds. */
+  lastUsed?: number;
+}
+
+/** What the files of a folder say about the project in it. */
+export interface ProjectStackInfo {
+  /** Detected technology, e.g. `Node.js`. Undefined when nothing was recognised. */
+  stack?: string;
+  language?: string;
+  packageManager?: string;
+  /** Files the detection is based on. */
+  files: string[];
+  /** Id of the built-in sandbox template that fits the stack. */
+  starterId?: string;
+  /** Image named by the project's devcontainer.json, if any. */
+  image?: string;
+  /** Number of sandbox templates in the folder's `.kaiden/templates`. */
+  templates: number;
 }
 
 export type WorkspaceProjectCreateOptions = Omit<WorkspaceProjectInfo, 'id'>;

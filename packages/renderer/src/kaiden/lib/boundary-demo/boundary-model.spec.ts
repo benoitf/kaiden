@@ -177,6 +177,30 @@ test('create options carry exactly the live boundary', () => {
       { host: '~/.gitconfig', target: '', ro: true },
     ],
     mcp: { servers: [{ name: 'GitHub', url: 'https://mcp.github.dev' }] },
+    template: 'repo:dev',
+  });
+});
+
+test('create options carry the project, size, environment, ports and add-ons when set', () => {
+  const b = resolve(
+    input({
+      template: {
+        ...TEMPLATE,
+        environment: [{ name: 'API_ENV', value: 'staging' }],
+        ports: [8080],
+        addonImages: ['quay.io/acme/redis:7'],
+      },
+      size: { label: '2 CPU · 4 GiB', layer: 'template' },
+    }),
+  );
+
+  expect(b.equip.find(e => e.kind === 'Size')).toMatchObject({ label: '2 CPU · 4 GiB', locked: true });
+  expect(toCreateOptions(b, { ...CTX, project: 'payments-api', resources: { cpu: 2, memoryGiB: 4 } })).toMatchObject({
+    project: 'payments-api',
+    template: 'repo:dev',
+    resources: { cpu: 2, memoryGiB: 4 },
+    addonImages: ['quay.io/acme/redis:7'],
+    workspaceConfiguration: { environment: [{ name: 'API_ENV', value: 'staging' }], ports: [8080] },
   });
 });
 

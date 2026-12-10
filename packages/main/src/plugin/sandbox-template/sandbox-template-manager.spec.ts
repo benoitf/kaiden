@@ -20,6 +20,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { beforeEach, expect, test, vi } from 'vitest';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 import { HostPresetRegistry } from '/@/plugin/agent-workspace/host-preset-registry.js';
 import type { IPCHandle } from '/@/plugin/api.js';
@@ -75,6 +76,7 @@ test('init registers the IPC handlers', () => {
   expect(vi.mocked(ipcHandle).mock.calls.map(c => c[0])).toEqual([
     'sandbox-template-manager:list',
     'sandbox-template-manager:save',
+    'sandbox-template-manager:parse',
     'sandbox-template-manager:remove',
   ]);
 });
@@ -85,7 +87,17 @@ test('lists repository templates first, then user ones, then starters', async ()
 
   const templates = await manager.list(PROJECT);
 
-  expect(templates.map(t => t.id)).toEqual(['repo:dev', 'user:mine', 'builtin:locked-down', 'builtin:registries']);
+  expect(templates.map(t => t.id)).toEqual([
+    'repo:dev',
+    'user:mine',
+    'builtin:locked-down',
+    'builtin:registries',
+    'builtin:node',
+    'builtin:python',
+    'builtin:go',
+    'builtin:java',
+    'builtin:rust',
+  ]);
   expect(templates[0]).toEqual({ ...TEMPLATE, id: 'repo:dev', scope: 'repo' });
 });
 
@@ -94,7 +106,8 @@ test('without a folder only user templates and starters are listed', async () =>
 
   const templates = await manager.list();
 
-  expect(templates.map(t => t.scope)).toEqual(['builtin', 'builtin']);
+  expect(templates.every(t => t.scope === 'builtin')).toBe(true);
+  expect(templates.find(t => t.id === 'builtin:python')?.network.hosts).toContain('pypi.org');
 });
 
 test('host presets registered by extensions become starters', async () => {
@@ -124,9 +137,6 @@ test('invalid template files are skipped and unknown fields dropped', async () =
       id: 'repo:loose',
       scope: 'repo',
       name: 'loose',
-      description: undefined,
-      agent: undefined,
-      image: undefined,
       network: { mode: 'deny', hosts: ['a.dev'] },
       mounts: [],
       secrets: [],
@@ -136,23 +146,88 @@ test('invalid template files are skipped and unknown fields dropped', async () =
   ]);
 });
 
+test('reads YAML templates with inheritance, parameters, resources and environment', async () => {
+  files[REPO_DIR] = {
+    'dev.yaml': stringifyYaml({
+      name: 'dev',
+      extends: 'builtin:node',
+      exclude: ['net:github.com'],
+      model: { providerId: 'gemini', label: 'gemini-pro' },
+      resources: { cpu: 2, memoryGiB: 4, gpu: 'lots' },
+      network: { mode: 'deny', hosts: ['api.${env}.acme.dev'] },
+      environment: [{ name: 'API_ENV', value: '${env}' }, { value: 'no name' }],
+      ports: [8080, 'nope', -1],
+      addonImages: ['quay.io/acme/redis:7'],
+      parameters: [{ name: 'env', label: 'API environment', choices: ['staging', 'sandbox'], default: 'staging' }],
+    }),
+  };
+
+  const dev = (await manager.list(PROJECT)).find(t => t.id === 'repo:dev');
+
+  expect(dev).toMatchObject({
+    extends: 'builtin:node',
+    exclude: ['net:github.com'],
+    model: { providerId: 'gemini', label: 'gemini-pro' },
+    resources: { cpu: 2, memoryGiB: 4 },
+    network: { mode: 'deny', hosts: ['api.${env}.acme.dev'] },
+    environment: [{ name: 'API_ENV', value: '${env}' }],
+    ports: [8080],
+    addonImages: ['quay.io/acme/redis:7'],
+    parameters: [
+      { name: 'env', label: 'API environment', kind: 'choice', choices: ['staging', 'sandbox'], default: 'staging' },
+    ],
+  });
+});
+
+test('a template present in two formats is listed once, YAML first', async () => {
+  files[USER_DIR] = {
+    'mine.json': JSON.stringify({ ...TEMPLATE, description: 'old' }),
+    'mine.yaml': stringifyYaml({ ...TEMPLATE, description: 'new' }),
+  };
+
+  const mine = (await manager.list()).filter(t => t.id === 'user:mine');
+
+  expect(mine.map(t => t.description)).toEqual(['new']);
+});
+
+test('parse reads a template from YAML text and drops what is not part of a template', () => {
+  const content = manager.parse('name: dev\nnetwork:\n  hosts: [github.com]\nsurprise: true\n');
+
+  expect(content).toMatchObject({ name: 'dev', network: { mode: 'deny', hosts: ['github.com'] }, mounts: [] });
+  expect(content).not.toHaveProperty('surprise');
+});
+
+test.each([
+  ['name: [unclosed', /flow/i],
+  ['just text', 'a template must be a JSON object'],
+  ['description: no name', 'a template needs a name'],
+])('parse refuses %j', (text, message) => {
+  expect(() => manager.parse(text)).toThrow(message);
+});
+
 test('save writes a user template file and notifies', async () => {
   const saved = await manager.save({ template: { ...TEMPLATE, name: 'My Node setup' }, scope: 'user' });
 
   expect(mkdir).toHaveBeenCalledWith(USER_DIR, { recursive: true });
-  expect(writeFile).toHaveBeenCalledWith(
-    join(USER_DIR, 'My-Node-setup.json'),
-    JSON.stringify({ ...TEMPLATE, name: 'My Node setup' }, undefined, 2),
-    'utf-8',
-  );
+  expect(writeFile).toHaveBeenCalledWith(join(USER_DIR, 'My-Node-setup.yaml'), expect.any(String), 'utf-8');
+  expect(parseYaml(String(vi.mocked(writeFile).mock.calls[0]?.[1]))).toEqual({ ...TEMPLATE, name: 'My Node setup' });
   expect(saved.id).toBe('user:My-Node-setup');
   expect(apiSender.send).toHaveBeenCalledWith('sandbox-template-update');
+});
+
+test('saving again replaces the file written in the older format', async () => {
+  files[USER_DIR] = { 'dev.json': JSON.stringify(TEMPLATE) };
+
+  await manager.save({ template: TEMPLATE, scope: 'user' });
+
+  expect(rm).toHaveBeenCalledWith(join(USER_DIR, 'dev.json'));
+  expect(writeFile).toHaveBeenCalledWith(join(USER_DIR, 'dev.yaml'), expect.any(String), 'utf-8');
 });
 
 test('save to the repository writes under .kaiden/templates', async () => {
   await manager.save({ template: TEMPLATE, scope: 'repo', folder: PROJECT });
 
-  expect(writeFile).toHaveBeenCalledWith(join(REPO_DIR, 'dev.json'), expect.any(String), 'utf-8');
+  expect(writeFile).toHaveBeenCalledWith(join(REPO_DIR, 'dev.yaml'), expect.any(String), 'utf-8');
 });
 
 test('save to the repository without a folder is refused', async () => {
@@ -163,14 +238,22 @@ test('save to the repository without a folder is refused', async () => {
 test('a template name cannot escape the templates directory', async () => {
   await manager.save({ template: { ...TEMPLATE, name: '../../etc/passwd' }, scope: 'user' });
 
-  expect(writeFile).toHaveBeenCalledWith(join(USER_DIR, 'etc-passwd.json'), expect.any(String), 'utf-8');
+  expect(writeFile).toHaveBeenCalledWith(join(USER_DIR, 'etc-passwd.yaml'), expect.any(String), 'utf-8');
 });
 
 test('remove deletes the file of a user template', async () => {
+  files[USER_DIR] = { 'mine.yaml': stringifyYaml(TEMPLATE), 'other.yaml': stringifyYaml(TEMPLATE) };
+
   await manager.remove('user:mine');
 
-  expect(rm).toHaveBeenCalledWith(join(USER_DIR, 'mine.json'));
+  expect(rm).toHaveBeenCalledTimes(1);
+  expect(rm).toHaveBeenCalledWith(join(USER_DIR, 'mine.yaml'));
   expect(apiSender.send).toHaveBeenCalledWith('sandbox-template-update');
+});
+
+test('removing a template that does not exist is an error', async () => {
+  await expect(manager.remove('user:gone')).rejects.toThrow('not found');
+  expect(apiSender.send).not.toHaveBeenCalled();
 });
 
 test('starters cannot be removed', async () => {

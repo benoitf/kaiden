@@ -20,6 +20,7 @@ import { access, lstat, readFile, realpath, rm, writeFile } from 'node:fs/promis
 import { homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, posix, resolve } from 'node:path';
 
+import type { JsonObject } from '@bufbuild/protobuf';
 import type { ExecInteractiveSession } from '@nvidia/openshell-sdk';
 import type { Agent, Disposable } from '@openkaiden/api';
 import { SerializeAddon } from '@xterm/addon-serialize';
@@ -51,6 +52,7 @@ import type {
   AgentWorkspaceConfiguration,
   AgentWorkspaceCreateOptions,
   AgentWorkspaceId,
+  AgentWorkspaceResources,
   AgentWorkspaceSummary,
 } from '/@api/agent-workspace-info.js';
 import { AgentWorkspaceValidator } from '/@api/agent-workspace-validator.js';
@@ -74,6 +76,7 @@ import {
   PROFILE_LABEL,
   PROJECT_LABEL,
   SECRET_LABEL,
+  TEMPLATE_LABEL,
   WORKSPACE_LABEL,
 } from '/@api/openshell-gateway-info.js';
 import { TerminalSettings } from '/@api/terminal/terminal-settings.js';
@@ -377,17 +380,10 @@ export class AgentWorkspaceManager implements Disposable {
         ...(options.addonImages?.length
           ? encodeWorkspaceLabels(options.addonImages.join(','), ADDON_IMAGES_LABEL)
           : {}),
+        ...(options.template ? encodeWorkspaceLabels(options.template, TEMPLATE_LABEL) : {}),
       },
       tty: true,
-      rawSpec:
-        gateway.driver && mounts.length > 0
-          ? {
-              template: {
-                image: effectiveImage,
-                driverConfig: { [gateway.driver]: { mounts: mounts.map(mount => ({ ...mount })) } },
-              },
-            }
-          : undefined,
+      rawSpec: this.buildRawSpec(effectiveImage, gateway.driver, mounts, options.resources),
     });
     // Show phase for provisioning now then create will refreshes the ready or error phase later
     this.apiSender.send('agent-workspace-update');
@@ -432,6 +428,30 @@ export class AgentWorkspaceManager implements Disposable {
     }
 
     return { id: sandboxName };
+  }
+
+  /** The parts of the sandbox spec the SDK has no dedicated field for: bind mounts and resource limits. */
+  protected buildRawSpec(
+    image: string | undefined,
+    driver: string | undefined,
+    mounts: readonly OpenshellBindMount[],
+    resources?: AgentWorkspaceResources,
+  ): { template: { image?: string; driverConfig?: JsonObject; resources?: JsonObject } } | undefined {
+    const driverConfig =
+      driver && mounts.length > 0 ? { [driver]: { mounts: mounts.map(mount => ({ ...mount })) } } : undefined;
+    const limits = {
+      ...(resources?.cpu ? { cpu: String(resources.cpu) } : {}),
+      ...(resources?.memoryGiB ? { memory: `${resources.memoryGiB}Gi` } : {}),
+    };
+    const hasLimits = Object.keys(limits).length > 0;
+    if (!driverConfig && !hasLimits) return undefined;
+    return {
+      template: {
+        image,
+        ...(driverConfig ? { driverConfig } : {}),
+        ...(hasLimits ? { resources: { limits, requests: limits } } : {}),
+      },
+    };
   }
 
   async checkWorkspaceConfigExists(sourcePath: string): Promise<boolean> {
@@ -794,6 +814,7 @@ export class AgentWorkspaceManager implements Disposable {
         sandbox.sourcePath = decodeWorkspaceLabels(sandbox.labels);
         sandbox.project = decodeWorkspaceLabels(sandbox.labels, PROJECT_LABEL);
         sandbox.addonImages = decodeWorkspaceLabels(sandbox.labels, ADDON_IMAGES_LABEL)?.split(',');
+        sandbox.template = decodeWorkspaceLabels(sandbox.labels, TEMPLATE_LABEL);
       }
     }
     return sandboxes;

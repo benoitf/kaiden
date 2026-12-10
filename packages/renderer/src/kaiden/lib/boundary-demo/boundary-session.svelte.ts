@@ -31,18 +31,30 @@ import { openshellGateways } from '/@/kaiden/stores/openshell-gateways';
 import { allOpenshellSandboxes } from '/@/kaiden/stores/openshell-sandboxes';
 import { secretVaultInfos } from '/@/kaiden/stores/secret-vault';
 import { skillInfos } from '/@/kaiden/stores/skills';
+import { workspaceProjectInfos } from '/@/kaiden/stores/workspace-projects';
 import type { AgentInfo } from '/@api/agent-info';
-import type { AgentWorkspaceCreateOptions, AgentWorkspaceMount } from '/@api/agent-workspace-info';
+import type {
+  AgentWorkspaceCreateOptions,
+  AgentWorkspaceMount,
+  AgentWorkspaceResources,
+} from '/@api/agent-workspace-info';
 import { SANDBOX_NAME_MAX_LENGTH } from '/@api/agent-workspace-info';
 import type { CatalogModelInfo } from '/@api/model-registry-info';
 import type { DefaultWorkspaceSettings } from '/@api/onboarding-settings-info';
 import type { GatewayInfo, OpenshellProfile } from '/@api/openshell-gateway-info';
 import { isUsableGateway } from '/@api/openshell-gateway-info';
 import type {
+  ResolvedSandboxTemplate,
   SandboxTemplateContent,
   SandboxTemplateInfo,
   SandboxTemplateSaveOptions,
 } from '/@api/sandbox-template-info';
+import { SandboxTemplateResolver } from '/@api/sandbox-template-resolver';
+import type {
+  ProjectStackInfo,
+  WorkspaceProjectInfo,
+  WorkspaceProjectStartShortcut,
+} from '/@api/workspace-project-info';
 
 import type { Boundary, BoundaryEquipment, BoundaryRow, BoundaryTweaks, Layer } from './boundary-model';
 import {
@@ -78,12 +90,20 @@ export class BoundarySession {
   templateId = $state('');
   useMe = $state(true);
   tweaks = $state<BoundaryTweaks>(emptyTweaks());
+  /** Answers to the parameters of the selected template. */
+  parameters = $state<Record<string, string>>({});
+  /** What the files of the folder say about the project in it. */
+  stack = $state.raw<ProjectStackInfo>();
+  /** Keep this start on the project's Start button. */
+  saveShortcut = $state(false);
   notice = $state('');
   error = $state('');
 
   #gatewayChoice = $state('');
   #agentChoice = $state<string>();
   #modelChoice = $state<string>();
+  #projectChoice = $state<string>();
+  #resourcesChoice = $state.raw<AgentWorkspaceResources>();
   #defaults = $state.raw<DefaultWorkspaceSettings>();
   #profiles = $state.raw<OpenshellProfile[]>([]);
 
@@ -95,6 +115,17 @@ export class BoundarySession {
   readonly #gateways = fromStore(openshellGateways);
   readonly #sandboxes = fromStore(allOpenshellSandboxes);
   readonly #secrets = fromStore(secretVaultInfos);
+  readonly #projects = fromStore(workspaceProjectInfos);
+  readonly #resolver = new SandboxTemplateResolver();
+
+  readonly projects: readonly WorkspaceProjectInfo[] = $derived(this.#projects.current);
+  /** The project the sandbox is started in: the chosen one, or the one that owns the folder. */
+  readonly project: WorkspaceProjectInfo | undefined = $derived(
+    this.projects.find(p => p.id === this.#projectChoice) ??
+      (this.folder ? this.projects.find(p => p.folder === this.folder) : undefined),
+  );
+  /** Nothing exists yet: the first sandbox also creates the first project. */
+  readonly firstRun: boolean = $derived(this.projects.length === 0 && this.#sandboxes.current.length === 0);
 
   readonly gateways: GatewayInfo[] = $derived(this.#gateways.current.filter(isUsableGateway));
   readonly gateway: string = $derived.by(() => {
@@ -103,8 +134,22 @@ export class BoundarySession {
     return active?.name ?? (this.gateways.length === 1 ? (this.gateways[0]?.name ?? '') : '');
   });
 
-  readonly template: SandboxTemplateInfo = $derived(
-    this.templates.find(t => t.id === this.templateId) ?? this.templates[0] ?? NO_TEMPLATE,
+  /** Template suggested for the folder: the project's default, its own templates, then what its code calls for. */
+  readonly suggestedTemplateId: string | undefined = $derived(
+    [this.project?.defaultTemplateId, this.templates.find(t => t.scope === 'repo')?.id, this.stack?.starterId].find(
+      id => id !== undefined && this.templates.some(t => t.id === id),
+    ),
+  );
+  /** The template as it is written, without its parents. */
+  readonly selected: SandboxTemplateInfo = $derived(
+    this.templates.find(t => t.id === this.templateId) ??
+      this.templates.find(t => t.id === this.suggestedTemplateId) ??
+      this.templates[0] ??
+      NO_TEMPLATE,
+  );
+  /** The selected template with its parents merged in and its parameters answered. */
+  readonly template: ResolvedSandboxTemplate = $derived(
+    this.#resolver.resolve(this.selected, this.templates, this.parameters),
   );
 
   readonly agents: AgentInfo[] = $derived(this.#agents.current);
@@ -127,6 +172,10 @@ export class BoundarySession {
   readonly #modelPick: { model?: CatalogModelInfo; layer: Layer } = $derived.by(() => {
     const chosen = this.models.find(m => this.modelKey(m) === this.#modelChoice);
     if (chosen) return { model: chosen, layer: 'sandbox' };
+    const fromTemplate = this.models.find(
+      m => m.providerId === this.template.model?.providerId && m.label === this.template.model?.label,
+    );
+    if (fromTemplate) return { model: fromTemplate, layer: 'template' };
     const preferred = this.agent ? this.#defaults?.defaultAgentSettings?.[this.agent.id]?.defaultModel : undefined;
     const model =
       this.models.find(m => m.providerId === preferred?.providerId && m.label === preferred?.label) ?? this.models[0];
@@ -135,6 +184,7 @@ export class BoundarySession {
   readonly model: CatalogModelInfo | undefined = $derived(this.#modelPick.model);
 
   readonly image: string | undefined = $derived(this.template.image);
+  readonly resources: AgentWorkspaceResources | undefined = $derived(this.#resourcesChoice ?? this.template.resources);
 
   /** Secrets of the selected gateway, with the hosts their credentials are injected for. */
   readonly secrets: Record<string, string[]> = $derived(
@@ -167,6 +217,7 @@ export class BoundarySession {
       agent: equipment(this.agent?.name, this.#agentPick.layer),
       model: equipment(this.model?.label, this.#modelPick.layer),
       image: equipment(imageLabel, this.image ? 'template' : this.#agentPick.layer),
+      size: equipment(this.#sizeLabel(this.resources), this.#resourcesChoice ? 'sandbox' : 'template'),
       known: {
         secrets: this.secrets,
         skills: this.skills,
@@ -210,8 +261,40 @@ export class BoundarySession {
       image: this.image,
       skillPaths: Object.fromEntries(this.#skills.current.map(s => [s.name, s.path])),
       mcpServers: this.#mcpServers.current,
+      project: this.project?.id,
+      resources: this.resources,
     });
   });
+
+  #sizeLabel(resources?: AgentWorkspaceResources): string | undefined {
+    const parts = [
+      ...(resources?.cpu ? [`${resources.cpu} CPU`] : []),
+      ...(resources?.memoryGiB ? [`${resources.memoryGiB} GiB`] : []),
+    ];
+    return parts.length > 0 ? parts.join(' · ') : undefined;
+  }
+
+  chooseResources(resources?: AgentWorkspaceResources): void {
+    this.#resourcesChoice = resources;
+  }
+
+  /** Starts in an existing project: its folder becomes the working directory. */
+  async chooseProject(id?: string): Promise<void> {
+    this.#projectChoice = id;
+    const project = this.projects.find(p => p.id === id);
+    await this.setFolder(project?.folder ?? '');
+  }
+
+  /** Applies a saved start of a project: its template and every choice made once. */
+  applyShortcut(shortcut: WorkspaceProjectStartShortcut): void {
+    this.selectTemplate(shortcut.templateId);
+    this.chooseAgent(shortcut.agent);
+    const model = this.models.find(
+      m => m.providerId === shortcut.model?.providerId && m.label === shortcut.model?.label,
+    );
+    if (model) this.chooseModel(this.modelKey(model));
+    this.parameters = { ...shortcut.parameters };
+  }
 
   modelKey(model: CatalogModelInfo): string {
     return modelSelectionKey(model.providerId, model.connectionId, model.label);
@@ -232,6 +315,7 @@ export class BoundarySession {
   selectTemplate(id: string): void {
     this.templateId = id;
     this.tweaks = emptyTweaks();
+    this.parameters = {};
     this.notice = '';
   }
 
@@ -278,12 +362,14 @@ export class BoundarySession {
     this.folder = folder;
     this.repository = undefined;
     this.branch = undefined;
+    this.stack = undefined;
     this.tweaks = emptyTweaks();
     if (!folder) return;
     const analysis = await window.analyzeWorkspaceProject(folder);
     this.folder = analysis.folder;
     this.repository = analysis.gitRepository;
     this.branch = analysis.gitBranch;
+    this.stack = await window.detectProjectStack(analysis.folder);
   }
 
   async pickFolder(title: string): Promise<string | undefined> {
@@ -315,6 +401,67 @@ export class BoundarySession {
       this.error = `Error while creating sandbox: ${err instanceof Error ? err.message : String(err)}`;
     });
     return { name: options.name ?? '', gateway: options.gateway };
+  }
+
+  /**
+   * Starts the sandbox the way the New sandbox page does: a folder that is not a project yet becomes
+   * one, and the start is kept on the project's Start button when asked.
+   * @returns the sandbox name and gateway, or undefined when nothing was started
+   */
+  async launch(): Promise<{ name: string; gateway: string } | undefined> {
+    const options = $state.snapshot(this.createOptions);
+    if (!options) return undefined;
+    this.error = '';
+    let project = this.project;
+    if (!project && this.folder) {
+      project = await window.createWorkspaceProject({
+        name: this.#newProjectName(),
+        folder: this.folder,
+        skills: [],
+        mcpServers: [],
+        knowledges: [],
+        secrets: [],
+        filesystem: { mode: 'project', mounts: [] },
+        network: { mode: 'deny' },
+        defaultTemplateId: this.template.id || undefined,
+      });
+      this.#projectChoice = project.id;
+    }
+    window.createAgentWorkspace({ ...options, project: project?.id }).catch((err: unknown) => {
+      console.error('Failed to create agent workspace', err);
+      this.error = `Error while creating sandbox: ${err instanceof Error ? err.message : String(err)}`;
+    });
+    if (project) await this.#recordStart(project);
+    return { name: options.name ?? '', gateway: options.gateway };
+  }
+
+  #newProjectName(): string {
+    const base = folderName(this.folder);
+    let name = base;
+    let index = 1;
+    while (this.projects.some(p => p.name === name)) {
+      index++;
+      name = `${base}-${index}`;
+    }
+    return name;
+  }
+
+  /** Remembers when a saved start was last used, and saves this one when asked. */
+  async #recordStart(project: WorkspaceProjectInfo): Promise<void> {
+    const existing = project.startShortcuts ?? [];
+    const id = this.template.id;
+    if (!this.agent || (!this.saveShortcut && !existing.some(s => s.id === id))) return;
+    const shortcut: WorkspaceProjectStartShortcut = {
+      id,
+      templateId: id,
+      agent: this.agent.id,
+      model: this.model ? { providerId: this.model.providerId, label: this.model.label } : undefined,
+      parameters: $state.snapshot(this.parameters),
+      lastUsed: Date.now(),
+    };
+    await window.updateWorkspaceProject(project.id, {
+      startShortcuts: [...existing.filter(s => s.id !== id), shortcut],
+    });
   }
 
   /** Opens the existing wizard pre-filled with the effective boundary. */
@@ -349,7 +496,7 @@ export class BoundarySession {
 
   /** Adds hosts to the selected template, saved for the user or in the project folder. */
   async rememberHosts(hosts: string[], scope: SandboxTemplateSaveOptions['scope']): Promise<void> {
-    const current = $state.snapshot(this.template);
+    const current = $state.snapshot(this.selected);
     const known = current.network.hosts ?? [];
     const template: SandboxTemplateContent = {
       name: current.name || 'sandbox',
